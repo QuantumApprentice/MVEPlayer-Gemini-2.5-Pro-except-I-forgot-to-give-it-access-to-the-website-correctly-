@@ -19,15 +19,17 @@ enum class MveOpcode : uint8_t {
 enum class DecodeResult {
     Success,
     EndOfStream,
-    Error
+    Error,
+    Ignored // For unhandled but non-critical opcodes
 };
+
 
 class MveDecoder {
 public:
     MveDecoder() : m_state(std::make_unique<DecoderState>()) {}
 
-    // Main entry point: consumes a full chunk (header + payload)
-    DecodeResult DecodeChunk(const std::vector<uint8_t>& chunkData);
+    // UPDATED: Signature now separates opcode from payload
+    DecodeResult DecodeChunk(MveOpcode opcode, const std::vector<uint8_t>& payload);
 
     // Public accessor to the state (const to prevent mutation from outside)
     const DecoderState& GetState() const { return *m_state; }

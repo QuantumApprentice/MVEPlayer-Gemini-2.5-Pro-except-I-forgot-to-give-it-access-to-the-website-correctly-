@@ -10,6 +10,7 @@ target_sources(
     ${EXE_NAME} PRIVATE
     mve_parser.cpp
     MveDecoder.cpp
+    MveDecoder.h
 )
 
 # target_link_libraries(
