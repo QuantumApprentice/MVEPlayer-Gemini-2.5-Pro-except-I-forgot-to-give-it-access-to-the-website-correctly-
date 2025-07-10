@@ -6,6 +6,8 @@
 #include <string>
 #include <memory>
 #include <stdexcept>
+#include <cstring>  // For memcmp
+#include <array>    // For safer signature arrays
 
 // --- Start of code from the previous example (for a single-file build) ---
 
@@ -110,6 +112,37 @@ private:
 };
 // --- End of decoder code ---
 
+// NEW: Define the MVE file header structure.
+// We use #pragma pack to ensure the compiler doesn't add padding bytes,
+// so the struct's memory layout matches the file format byte-for-byte.
+#pragma pack(push, 1)
+struct MveHeaderLong {
+    uint8_t  signature[20];
+    uint16_t magic_word1;
+    uint16_t magic_word2;
+    uint16_t magic_word3;
+};
+#pragma pack(pop)
+static_assert(sizeof(MveHeaderLong) == 26, "Long MVE Header size must be 26 bytes");
+
+// NEW: Helper function to convert a 16-bit integer from Little-Endian (file)
+// to the host machine's native byte order.
+// On x86/x64 (Little-Endian), this does nothing. On a Big-Endian machine, it swaps bytes.
+uint16_t little_to_host16(uint16_t val) {
+    // C++20 provides std::endian for a standard check.
+    // For broader compatibility, we can use a common pre-C++20 trick.
+    union {
+        uint32_t i;
+        char c[4];
+    } test_endian = {0x01020304};
+
+    if (test_endian.c[0] == 1) { // Big-Endian machine
+        return (val >> 8) | (val << 8);
+    }
+    // Little-Endian machine, no conversion needed
+    return val;
+}
+
 
 int main(int argc, char* argv[]) {
     if (argc < 2) {
@@ -125,10 +158,42 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // We are skipping the 26-byte MVE file header for this example,
-    // as our decoder is purely chunk-based. A full player would parse this first.
-    file.seekg(26, std::ios::beg);
+    if (!file) {
+        std::cerr << "Error: Failed to read MVE header (file is likely too small)." << std::endl;
+        return 1;
+    }
 
+    // --- Validate Long Header Format ---
+    const std::array<uint8_t, 20> expected_signature = {
+        'I','n','t','e','r','p','l','a','y',' ','M','V','E',' ','F','i','l','e', 0x1A, 0x00
+    };
+    
+    MveHeaderLong header;
+    file.read(reinterpret_cast<char*>(&header), sizeof(header));
+
+    if (file.gcount() != sizeof(header)) {
+        std::cerr << "Error: File is too small to contain a valid MVE header." << std::endl;
+        return 1;
+    }
+    
+    if (memcmp(header.signature, expected_signature.data(), expected_signature.size()) != 0) {
+        std::cerr << "Error: Invalid MVE signature. This is not a valid Interplay MVE file." << std::endl;
+        return 1;
+    }
+
+    std::cout << "--- Detected Long MVE Header Format ---\n";
+    std::cout << "Signature: VALID\n";
+    std::cout << "Magic Words: 0x" << std::hex << little_to_host16(header.magic_word1)
+                << " 0x" << little_to_host16(header.magic_word2)
+                << " 0x" << little_to_host16(header.magic_word3) << std::dec << std::endl;
+    std::cout << "---------------------------------------\n\n";
+
+    // --- The chunk parsing loop now starts after the header ---
+    // The file stream is already positioned correctly after the read.
+
+    // A complete player would now use header.frame_width and header.frame_height
+    // to initialize the decoder's state (e.g., allocate frame buffers).
+    // For now, our simple decoder doesn't need this initialization.
     MveDecoder decoder;
     int chunk_index = 0;
 
@@ -163,7 +228,7 @@ int main(int argc, char* argv[]) {
             std::cerr << "Error: Incomplete file or failed to read chunk payload." << std::endl;
             break;
         }
-        
+
         std::cout << "Processing Chunk #" << chunk_index++
                   << ", Opcode=0x" << std::hex << static_cast<int>(chunk_buffer[2]) << std::dec
                   << ", Length=" << chunk_length << std::endl;
