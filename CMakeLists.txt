@@ -8,8 +8,8 @@ set(EXE_NAME "QMVEPlayer_Gemini")
 add_executable(${EXE_NAME})
 target_sources(
     ${EXE_NAME} PRIVATE
-    main.cpp
-    # MVEParser.cpp
+    mve_parser.cpp
+    MveDecoder.cpp
 )
 
 # target_link_libraries(
