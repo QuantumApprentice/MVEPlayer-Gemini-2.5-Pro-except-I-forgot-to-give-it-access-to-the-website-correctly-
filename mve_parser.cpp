@@ -88,22 +88,32 @@ int main(int argc, char* argv[]) {
     // A complete player would now use header.frame_width and header.frame_height
     // to initialize the decoder's state (e.g., allocate frame buffers).
     // For now, our simple decoder doesn't need this initialization.
-MveDecoder decoder;
-int chunk_index = 0;
+    MveDecoder decoder;
+    int chunk_index = 0;
 
-    while (file.peek() != EOF) {
-        uint16_t chunk_length_le; // Little-Endian from file
+    // This loop structure is more robust. It continues as long as we can successfully read a chunk header.
+    while (true) {
+        uint16_t chunk_length_le;
         file.read(reinterpret_cast<char*>(&chunk_length_le), sizeof(chunk_length_le));
-        if (file.gcount() != sizeof(chunk_length_le)) break; // End of file
+        
+        // The most reliable way to check for end-of-file is to see if the read failed.
+        if (!file) {
+            // This is a clean break at the end of the file, not an error.
+            break;
+        }
 
         uint8_t opcode_val;
         file.read(reinterpret_cast<char*>(&opcode_val), sizeof(opcode_val));
-        if (file.gcount() != sizeof(opcode_val)) break; // Truncated chunk
+        if (!file) {
+            std::cerr << "Error: Truncated file. Found chunk length but no opcode." << std::endl;
+            break;
+        }
 
         uint16_t chunk_length = little_to_host16(chunk_length_le);
 
-        if (chunk_length < 3) { // Smallest chunk is length+opcode
-            std::cerr << "Error: Invalid chunk length " << chunk_length << std::endl;
+        if (chunk_length < 3) {
+            std::cerr << "Error: Invalid chunk length " << chunk_length 
+                    << " at position " << (static_cast<long>(file.tellg()) - 3) << std::endl;
             break;
         }
 
@@ -112,7 +122,8 @@ int chunk_index = 0;
         if (payload_size > 0) {
             file.read(reinterpret_cast<char*>(payload_buffer.data()), payload_size);
             if (file.gcount() != payload_size) {
-                std::cerr << "Error: Incomplete chunk payload." << std::endl;
+                std::cerr << "Error: Incomplete chunk payload for opcode 0x" << std::hex 
+                        << static_cast<int>(opcode_val) << std::dec << std::endl;
                 break;
             }
         }
@@ -121,11 +132,11 @@ int chunk_index = 0;
         std::cout << "Processing Chunk #" << chunk_index++
                 << ", Opcode=0x" << std::hex << static_cast<int>(opcode) << std::dec
                 << ", Length=" << chunk_length << std::endl;
-
+        
         DecodeResult result = decoder.DecodeChunk(opcode, payload_buffer);
-        // 5. Handle the result
+
         if (result == DecodeResult::EndOfStream) {
-            std::cout << "End of Stream chunk found. Stopping." << std::endl;
+            std::cout << "EndOfStream chunk found. Stopping." << std::endl;
             break;
         }
         if (result == DecodeResult::Error) {
